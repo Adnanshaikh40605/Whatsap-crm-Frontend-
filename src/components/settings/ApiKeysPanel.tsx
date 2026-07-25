@@ -43,7 +43,7 @@ const SCOPE_OPTIONS = [
 ] as const
 
 const EXPIRY_OPTIONS: { id: ExpiryOption; label: string }[] = [
-  { id: 'never', label: 'Never' },
+  { id: 'never', label: 'Never expires' },
   { id: '30d', label: '30 Days' },
   { id: '90d', label: '90 Days' },
   { id: '1y', label: '1 Year' },
