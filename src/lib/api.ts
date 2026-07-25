@@ -141,6 +141,8 @@ export const campaignApi = {
   refreshTemplate: (id: string) => api.post(`/campaigns/templates/${id}/refresh_meta/`),
   sendTestTemplate: (id: string, data: { phone: string; body_params?: string[] }) =>
     api.post(`/campaigns/templates/${id}/send_test/`, data),
+  templateSendReport: (id: string, params?: { status?: string }) =>
+    api.get(`/campaigns/templates/${id}/send_report/`, { params }),
   syncTemplates: () => api.post('/campaigns/templates/sync_meta/'),
   previewTemplate: (id: string) => api.get(`/campaigns/templates/${id}/preview/`),
   deleteTemplate: (id: string) => api.delete(`/campaigns/templates/${id}/`),

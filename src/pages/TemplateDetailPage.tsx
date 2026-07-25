@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -21,6 +21,30 @@ import type { WhatsAppTemplate } from '../types/bot'
 
 const META_URL = 'https://business.facebook.com/wa/manage/message-templates/'
 
+type ReportFilter = 'all' | 'success' | 'failed' | 'pending'
+
+type SendReportRow = {
+  id: string
+  phone: string
+  customer_name: string
+  status: string
+  error_reason: string
+  sent_at: string | null
+  delivered_at: string | null
+  failed_at: string | null
+  created_at: string | null
+  campaign_name: string
+  source: string
+}
+
+function statusTone(status: string) {
+  const s = status.toLowerCase()
+  if (s === 'delivered' || s === 'read') return { bg: 'rgba(22,163,74,0.12)', color: '#16a34a' }
+  if (s === 'failed') return { bg: 'rgba(220,38,38,0.12)', color: '#dc2626' }
+  if (s === 'sent' || s === 'pending' || s === 'sending') return { bg: 'rgba(234,179,8,0.14)', color: '#a16207' }
+  return { bg: 'rgba(100,116,139,0.12)', color: '#64748b' }
+}
+
 export function TemplateDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
@@ -30,6 +54,7 @@ export function TemplateDetailPage() {
   const toast = useToast()
   const { requestDelete, deleteDialog } = useDeleteConfirm()
   const [testOpen, setTestOpen] = useState(false)
+  const [reportFilter, setReportFilter] = useState<ReportFilter>('all')
 
   const { data, isLoading, isError } = useQuery({
     queryKey: orgQueryKey(orgId, 'template', id),
@@ -38,6 +63,21 @@ export function TemplateDetailPage() {
   })
 
   const template = data as WhatsAppTemplate | undefined
+
+  const { data: reportData, isLoading: reportLoading, refetch: refetchReport } = useQuery({
+    queryKey: orgQueryKey(orgId, 'template-send-report', id, reportFilter),
+    queryFn: () => campaignApi.templateSendReport(id!, {
+      status: reportFilter === 'all' ? undefined : reportFilter,
+    }).then((r) => r.data.data ?? r.data),
+    enabled: Boolean(id && orgId),
+    refetchInterval: 15_000,
+  })
+
+  const reportSummary = (reportData as { summary?: Record<string, number> } | undefined)?.summary
+  const reportRows = useMemo(() => {
+    const results = (reportData as { results?: SendReportRow[] } | undefined)?.results
+    return Array.isArray(results) ? results : []
+  }, [reportData])
 
   const refreshMutation = useMutation({
     mutationFn: () => campaignApi.refreshTemplate(id!),
@@ -249,6 +289,124 @@ export function TemplateDetailPage() {
                 </div>
               )}
             </dl>
+          </div>
+
+          <div className="surface-card p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+                  Send report
+                </h2>
+                <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  Who received this template successfully, who failed, and why (Meta delivery status).
+                </p>
+              </div>
+              <Button
+                variant="secondary"
+                onClick={() => refetchReport()}
+                disabled={reportLoading}
+              >
+                <RefreshCw className={`h-4 w-4 ${reportLoading ? 'animate-spin' : ''}`} /> Refresh
+              </Button>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {[
+                { label: 'Total', value: reportSummary?.total ?? 0 },
+                { label: 'Success', value: reportSummary?.success ?? 0 },
+                { label: 'Failed', value: reportSummary?.failed ?? 0 },
+                { label: 'Pending / Sent', value: reportSummary?.pending ?? 0 },
+              ].map((card) => (
+                <div
+                  key={card.label}
+                  className="rounded-xl border px-3 py-2 text-center"
+                  style={{ borderColor: 'var(--border)' }}
+                >
+                  <p className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>{card.value}</p>
+                  <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{card.label}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              {([
+                ['all', 'All'],
+                ['success', 'Success'],
+                ['failed', 'Failed'],
+                ['pending', 'Pending'],
+              ] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setReportFilter(id)}
+                  className="rounded-full px-3 py-1 text-xs font-semibold"
+                  style={{
+                    background: reportFilter === id ? 'var(--text-primary)' : 'transparent',
+                    color: reportFilter === id ? 'var(--bg-card)' : 'var(--text-primary)',
+                    border: `1px solid ${reportFilter === id ? 'var(--text-primary)' : 'var(--border)'}`,
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-4 overflow-x-auto rounded-xl border" style={{ borderColor: 'var(--border)' }}>
+              <table className="min-w-full text-left text-sm">
+                <thead style={{ background: 'var(--bg-muted, #f8fafc)', color: 'var(--text-muted)' }}>
+                  <tr className="text-[11px] uppercase tracking-wide">
+                    <th className="px-3 py-2 font-semibold">Phone</th>
+                    <th className="px-3 py-2 font-semibold">Customer</th>
+                    <th className="px-3 py-2 font-semibold">Status</th>
+                    <th className="px-3 py-2 font-semibold">Failed reason</th>
+                    <th className="px-3 py-2 font-semibold">When</th>
+                    <th className="px-3 py-2 font-semibold">Source</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {reportLoading && (
+                    <tr>
+                      <td colSpan={6} className="px-3 py-6 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+                        Loading report…
+                      </td>
+                    </tr>
+                  )}
+                  {!reportLoading && reportRows.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="px-3 py-6 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+                        No sends yet for this template. Use Test Send or launch a Campaign — then refresh.
+                      </td>
+                    </tr>
+                  )}
+                  {reportRows.map((row) => {
+                    const tone = statusTone(row.status)
+                    return (
+                      <tr key={`${row.source}-${row.id}`} className="border-t" style={{ borderColor: 'var(--border)' }}>
+                        <td className="px-3 py-2 font-mono text-xs">{row.phone || '—'}</td>
+                        <td className="px-3 py-2">{row.customer_name || '—'}</td>
+                        <td className="px-3 py-2">
+                          <span
+                            className="inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold capitalize"
+                            style={{ background: tone.bg, color: tone.color }}
+                          >
+                            {row.status || '—'}
+                          </span>
+                        </td>
+                        <td className="max-w-[220px] px-3 py-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+                          {row.error_reason || '—'}
+                        </td>
+                        <td className="px-3 py-2 text-xs whitespace-nowrap">
+                          {formatDate(row.delivered_at || row.failed_at || row.sent_at || row.created_at || '')}
+                        </td>
+                        <td className="px-3 py-2 text-xs capitalize" style={{ color: 'var(--text-muted)' }}>
+                          {row.campaign_name ? `Campaign: ${row.campaign_name}` : row.source}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
 
