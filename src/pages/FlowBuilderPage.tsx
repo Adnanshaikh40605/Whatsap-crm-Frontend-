@@ -2,100 +2,42 @@ import { useCallback, useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  ReactFlow, Background, Controls, MiniMap, addEdge,
-  useNodesState, useEdgesState, type Connection, type Node, type Edge,
-  Handle, Position,
+  ReactFlow,
+  Background,
+  Controls,
+  MiniMap,
+  addEdge,
+  useNodesState,
+  useEdgesState,
+  type Connection,
+  type Node,
+  type Edge,
 } from '@xyflow/react'
-import { ArrowLeft, Save, Plus, MessageSquare, Image, MousePointer } from 'lucide-react'
 import { automationApi } from '../lib/api'
-import { Button } from '../components/ui/Button'
 import { useAuth } from '../context/AuthContext'
 import { orgQueryKey } from '../lib/queryKeys'
 import { useToast } from '../components/common'
 import type { BotFlow } from '../types/bot'
+import { FlowBuilderToolbar } from '../components/flow-builder/FlowBuilderToolbar'
+import { flowNodeTypes } from '../components/flow-builder/FlowBuilderNodes'
+import { defaultEdgeOptions } from '../components/flow-builder/constants'
 
-function StartNode({ data }: { data: { trigger?: string } }) {
-  return (
-    <div className="min-w-[140px] rounded-lg border-2 border-brand-500 bg-white shadow-md">
-      <Handle type="source" position={Position.Right} className="!bg-brand-600" />
-      <div className="rounded-t-md bg-brand-600 px-3 py-1.5 text-xs font-bold text-white">Start</div>
-      <div className="px-3 py-2 text-sm text-slate-600">Trigger: <strong>{data.trigger || 'hi'}</strong></div>
-    </div>
-  )
-}
-
-function ReplyNode({
-  data,
-}: {
-  data: {
-    title?: string
-    content?: string
-    mediaUrl?: string
-    mediaType?: string
-    options?: string[]
-    replyType?: 'simple' | 'media' | 'interactive'
+function createDefaultStartNode(trigger: string): Node {
+  return {
+    id: 'start',
+    type: 'start',
+    position: { x: 80, y: 220 },
+    data: { trigger },
   }
-}) {
-  const replyType = data.replyType || 'simple'
-  const options = data.options || []
-  const headerClass = replyType === 'media'
-    ? 'bg-blue-600'
-    : replyType === 'interactive'
-      ? 'bg-purple-600'
-      : 'bg-slate-700'
-  return (
-    <div className="min-w-[180px] rounded-lg border border-slate-200 bg-white shadow-md">
-      <Handle type="target" position={Position.Left} className="!bg-brand-600" />
-      <div className={`flex items-center justify-between rounded-t-md px-2 py-1.5 ${headerClass}`}>
-        <span className="text-xs font-semibold text-white">{data.title || 'Options'}</span>
-        <span className="rounded bg-white/20 px-1.5 py-0.5 text-[9px] uppercase text-white">
-          {replyType}
-        </span>
-      </div>
-      <div className="space-y-1 p-2">
-        {replyType === 'media' && (
-          <div className="rounded bg-blue-50 px-2 py-2 text-[10px] text-blue-700">
-            {data.mediaType || 'image'} · {data.mediaUrl ? 'Media attached' : 'Add media URL'}
-          </div>
-        )}
-        {data.content && <p className="max-w-[220px] whitespace-pre-wrap text-xs text-slate-600">{data.content}</p>}
-        {replyType === 'interactive' && options.map((option, index) => (
-          <div key={`${option}-${index}`} className="relative rounded border border-slate-200 bg-slate-50 px-2 py-1 text-xs text-slate-700">
-            {option}
-            <Handle
-              id={`option-${index}`}
-              type="source"
-              position={Position.Right}
-              className="!-right-3 !h-2.5 !w-2.5 !bg-purple-600"
-              style={{ top: '50%' }}
-            />
-          </div>
-        ))}
-      </div>
-      {replyType !== 'interactive' && (
-        <Handle type="source" position={Position.Right} className="!bg-brand-600" />
-      )}
-    </div>
-  )
 }
 
-function LeadNode({ data }: { data: { title?: string; message?: string } }) {
-  return (
-    <div className="min-w-[160px] rounded-lg border border-green-300 bg-white shadow-md">
-      <Handle type="target" position={Position.Left} className="!bg-brand-600" />
-      <div className="rounded-t-md bg-green-600 px-3 py-1.5 text-xs font-bold text-white">{data.title || 'Lead Capture'}</div>
-      <div className="px-3 py-2 text-xs text-slate-600">{data.message || 'Lead saved!'}</div>
-    </div>
-  )
-}
-
-const nodeTypes = {
-  start: StartNode,
-  simple: ReplyNode,
-  media: ReplyNode,
-  interactive: ReplyNode,
-  options: ReplyNode,
-  lead: LeadNode,
+function getNextNodePosition(nodes: Node[]): { x: number; y: number } {
+  const lastNode = nodes[nodes.length - 1]
+  if (!lastNode) return { x: 320, y: 220 }
+  return {
+    x: lastNode.position.x + 280,
+    y: lastNode.position.y + (nodes.length % 2 === 0 ? 40 : -40),
+  }
 }
 
 export function FlowBuilderPage() {
@@ -118,16 +60,14 @@ export function FlowBuilderPage() {
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
 
   useEffect(() => {
-    if (flow?.flow_data) {
-      const savedNodes = (flow.flow_data.nodes ?? []) as Node[]
-      setNodes(savedNodes.length > 0 ? savedNodes : [{
-        id: 'start',
-        type: 'start',
-        position: { x: 60, y: 180 },
-        data: { trigger: flow.start_trigger || 'hi' },
-      }])
-      setEdges((flow.flow_data.edges ?? []) as Edge[])
-    }
+    if (!flow?.flow_data) return
+    const savedNodes = (flow.flow_data.nodes ?? []) as Node[]
+    setNodes(
+      savedNodes.length > 0
+        ? savedNodes
+        : [createDefaultStartNode(flow.start_trigger || 'hi')],
+    )
+    setEdges((flow.flow_data.edges ?? []) as Edge[])
   }, [flow, setNodes, setEdges])
 
   const saveMutation = useMutation({
@@ -149,105 +89,114 @@ export function FlowBuilderPage() {
   })
 
   const onConnect = useCallback(
-    (params: Connection) => setEdges((eds) => addEdge({ ...params, animated: true, style: { stroke: '#16a34a', strokeWidth: 2 } }, eds)),
+    (params: Connection) =>
+      setEdges((eds) =>
+        addEdge(
+          {
+            ...params,
+            animated: defaultEdgeOptions.animated,
+            style: defaultEdgeOptions.style,
+          },
+          eds,
+        ),
+      ),
     [setEdges],
   )
 
-  const addNode = (type: 'simple' | 'media' | 'interactive' | 'lead') => {
+  const addNode = (type: 'simple' | 'media' | 'interactive') => {
+    const position = getNextNodePosition(nodes)
     const newNode: Node = {
       id: `node-${Date.now()}`,
       type,
-      position: { x: 200 + nodes.length * 50, y: 150 + nodes.length * 30 },
-      data: type === 'interactive'
-        ? {
-          title: 'New Interactive Reply',
-          content: 'Please select an option',
-          options: ['Option 1', 'Option 2'],
-          replyType: 'interactive',
-        }
-        : type === 'media'
+      position,
+      data:
+        type === 'interactive'
           ? {
-            title: 'New Media Reply',
-            content: 'Media caption',
-            mediaType: 'image',
-            mediaUrl: '',
-            replyType: 'media',
-          }
-          : type === 'lead'
-          ? { title: 'Lead Confirmation', message: 'Thank you! We will contact you soon.' }
-          : {
-            title: 'New Simple Reply',
-            content: 'Enter your reply message',
-            replyType: 'simple',
-          },
+              title: 'Interactive Reply',
+              content: 'Please select an option',
+              options: ['Option 1', 'Option 2'],
+              replyType: 'interactive',
+            }
+          : type === 'media'
+            ? {
+                title: 'Media Reply',
+                content: 'Media caption',
+                mediaType: 'image',
+                mediaUrl: '',
+                replyType: 'media',
+              }
+            : {
+                title: 'Simple Reply',
+                content: 'Enter your reply message',
+                replyType: 'simple',
+              },
     }
     setNodes((nds) => [...nds, newNode])
     setAddMenuOpen(false)
   }
 
-  if (isLoading) return <div className="flex h-64 items-center justify-center text-slate-400">Loading flow...</div>
-
-  return (
-    <div className="flex h-[calc(100vh-7rem)] flex-col">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm">
-        <div className="flex items-center gap-3">
-          <Button variant="secondary" size="sm" onClick={() => navigate('/whatsapp-crm/bot-flows')}>
-            <ArrowLeft className="h-4 w-4" /> Back to Bot Flows
-          </Button>
-          <div>
-            <h2 className="font-bold text-brand-700">Bot Flow Builder</h2>
-            <p className="text-sm text-slate-500">{flow?.title}</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 text-sm">
-            <span className="text-slate-600">Status</span>
-            <button
-              onClick={() => toggleMutation.mutate()}
-              className={`relative h-6 w-11 rounded-full transition-colors ${flow?.is_active ? 'bg-brand-600' : 'bg-slate-300'}`}
-            >
-              <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${flow?.is_active ? 'left-5' : 'left-0.5'}`} />
-            </button>
-          </label>
-          <div className="relative">
-            <Button onClick={() => setAddMenuOpen(!addMenuOpen)}>
-              <Plus className="h-4 w-4" /> Add New Bot Reply ▾
-            </Button>
-            {addMenuOpen && (
-              <div className="absolute right-0 top-full z-50 mt-1 w-56 rounded-md border border-slate-200 bg-white py-1 shadow-lg">
-                <button onClick={() => addNode('simple')} className="flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-slate-50">
-                  <MessageSquare className="h-4 w-4 text-brand-600" /> Simple Bot Reply
-                </button>
-                <button onClick={() => addNode('media')} className="flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-slate-50">
-                  <Image className="h-4 w-4 text-blue-600" /> Media Bot Reply
-                </button>
-                <button onClick={() => addNode('interactive')} className="flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-slate-50">
-                  <MousePointer className="h-4 w-4 text-purple-600" /> Advanced Interactive Bot Reply
-                </button>
-              </div>
-            )}
-          </div>
-          <Button variant="secondary" className="!bg-orange-500 !text-white hover:!bg-orange-600" loading={saveMutation.isPending} onClick={() => saveMutation.mutate()}>
-            <Save className="h-4 w-4" /> Save
-          </Button>
+  if (isLoading) {
+    return (
+      <div className="flow-builder-loading">
+        <div className="flow-builder-loading-card">
+          <div className="flow-builder-loading-spinner" />
+          <p>Loading flow builder...</p>
         </div>
       </div>
+    )
+  }
 
-      <div className="flex-1 rounded-lg border border-slate-200 bg-white shadow-sm overflow-hidden">
+  return (
+    <div className="flow-builder-page">
+      <FlowBuilderToolbar
+        flowTitle={flow?.title}
+        trigger={flow?.start_trigger}
+        isActive={flow?.is_active}
+        addMenuOpen={addMenuOpen}
+        saving={saveMutation.isPending}
+        toggling={toggleMutation.isPending}
+        onBack={() => navigate('/whatsapp-crm/bot-flows')}
+        onToggleAddMenu={() => setAddMenuOpen((open) => !open)}
+        onAddNode={addNode}
+        onToggleStatus={() => toggleMutation.mutate()}
+        onSave={() => saveMutation.mutate()}
+      />
+
+      <div className="flow-builder-canvas-wrap">
         <ReactFlow
           nodes={nodes}
           edges={edges}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
-          nodeTypes={nodeTypes}
+          nodeTypes={flowNodeTypes}
+          defaultEdgeOptions={defaultEdgeOptions}
           fitView
-          className="bg-slate-50"
+          fitViewOptions={{ padding: 0.2 }}
+          minZoom={0.4}
+          maxZoom={1.5}
+          proOptions={{ hideAttribution: true }}
+          className="flow-builder-canvas"
         >
-          <Background gap={20} size={1} color="#e2e8f0" />
-          <Controls />
-          <MiniMap />
+          <Background gap={24} size={1.5} color="#d9ebe7" />
+          <Controls className="flow-builder-controls" showInteractive={false} />
+          <MiniMap
+            className="flow-builder-minimap"
+            nodeColor={(node) => {
+              if (node.type === 'start') return '#42b864'
+              if (node.type === 'media') return '#1876f2'
+              if (node.type === 'interactive') return '#7c3aed'
+              return '#0a474c'
+            }}
+            maskColor="rgba(10, 71, 76, 0.08)"
+          />
         </ReactFlow>
+
+        <div className="flow-builder-hint">
+          <span>Drag nodes to arrange</span>
+          <span className="flow-builder-hint-dot" />
+          <span>Connect handles to build paths</span>
+        </div>
       </div>
     </div>
   )
