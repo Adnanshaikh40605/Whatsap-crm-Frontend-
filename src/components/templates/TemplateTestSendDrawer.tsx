@@ -19,7 +19,13 @@ function normalizePhone(raw: string) {
   return raw.replace(/[^\d+]/g, '').trim()
 }
 
-function buildBodyParams(template: WhatsAppTemplate): string[] {
+function bodyPlaceholderCount(body: string | undefined | null): number {
+  if (!body) return 0
+  const nums = [...String(body).matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((m) => Number(m[1]))
+  return nums.length ? Math.max(...nums) : 0
+}
+
+function extractSampleParams(template: WhatsAppTemplate): string[] {
   const examples = (template as WhatsAppTemplate & { examples?: Record<string, unknown> }).examples
   if (examples && typeof examples === 'object') {
     const bodyText = examples.body_text
@@ -34,6 +40,18 @@ function buildBodyParams(template: WhatsAppTemplate): string[] {
   return []
 }
 
+function buildInitialBodyParams(template: WhatsAppTemplate): string[] {
+  const expected = bodyPlaceholderCount(template.body)
+  const samples = extractSampleParams(template)
+  if (expected <= 0) return samples
+  const filled: string[] = []
+  for (let i = 0; i < expected; i += 1) {
+    const sample = samples[i]?.trim()
+    filled.push(sample || `Sample ${i + 1}`)
+  }
+  return filled
+}
+
 export function TemplateTestSendDrawer({ open, onClose, template, onSent }: Props) {
   const { user, organization } = useAuth()
   const toast = useToast()
@@ -41,6 +59,7 @@ export function TemplateTestSendDrawer({ open, onClose, template, onSent }: Prop
   const [phone, setPhone] = useState('')
   const [phoneError, setPhoneError] = useState('')
   const [copied, setCopied] = useState(false)
+  const [bodyParams, setBodyParams] = useState<string[]>([])
 
   useEffect(() => {
     if (!open || !template) return
@@ -48,10 +67,11 @@ export function TemplateTestSendDrawer({ open, onClose, template, onSent }: Prop
     setPhone('')
     setPhoneError('')
     setCopied(false)
+    setBodyParams(buildInitialBodyParams(template))
   }, [open, template, user?.username, organization?.name])
 
-  const bodyParams = useMemo(
-    () => (template ? buildBodyParams(template) : []),
+  const expectedCount = useMemo(
+    () => (template ? bodyPlaceholderCount(template.body) : 0),
     [template],
   )
 
@@ -77,9 +97,12 @@ export function TemplateTestSendDrawer({ open, onClose, template, onSent }: Prop
   const testMutation = useMutation({
     mutationFn: () => {
       if (!template) throw new Error('No template')
+      const params = expectedCount > 0
+        ? bodyParams.slice(0, expectedCount).map((v, i) => (v?.trim() ? v.trim() : `Sample ${i + 1}`))
+        : bodyParams
       return campaignApi.sendTestTemplate(template.id, {
         phone: normalizePhone(phone),
-        body_params: bodyParams.length > 0 ? bodyParams : undefined,
+        body_params: params,
       })
     },
     onSuccess: () => {
@@ -125,6 +148,10 @@ export function TemplateTestSendDrawer({ open, onClose, template, onSent }: Prop
       toast.error('Template must be approved before sending a test')
       return
     }
+    if (expectedCount > 0 && bodyParams.length < expectedCount) {
+      toast.error(`This template needs ${expectedCount} variable values ({{1}}…{{${expectedCount}}})`)
+      return
+    }
     testMutation.mutate()
   }
 
@@ -159,91 +186,73 @@ export function TemplateTestSendDrawer({ open, onClose, template, onSent }: Prop
               Send <span className="font-semibold">{template.name}</span> to any WhatsApp number
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-2 hover:bg-[var(--hover)]"
-            aria-label="Close"
-          >
+          <button type="button" onClick={onClose} className="rounded-lg p-2 hover:bg-black/5" aria-label="Close">
             <X className="h-5 w-5" style={{ color: 'var(--text-muted)' }} />
           </button>
         </header>
 
-        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
-          {!isApproved && (
-            <div
-              className="rounded-lg border px-3 py-2 text-sm"
-              style={{ borderColor: '#F7B928', background: '#FFF8E6', color: '#7A5B00' }}
-            >
-              This template is not approved yet. Meta only allows test sends for approved templates.
+        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          <Input
+            label="Your name (optional)"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="Username"
+          />
+          <div>
+            <Input
+              label="WhatsApp number *"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="919372792693"
+            />
+            {phoneError && <p className="mt-1 text-xs text-red-600">{phoneError}</p>}
+          </div>
+
+          {expectedCount > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
+                Template variables ({expectedCount})
+              </p>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                Meta requires one value for each {'{{n}}'} in the body. Empty fields use Sample 1, Sample 2, …
+              </p>
+              {Array.from({ length: expectedCount }, (_, index) => (
+                <Input
+                  key={`var-${index}`}
+                  label={`{{${index + 1}}}`}
+                  value={bodyParams[index] || ''}
+                  onChange={(e) => {
+                    const next = [...bodyParams]
+                    while (next.length < expectedCount) next.push('')
+                    next[index] = e.target.value
+                    setBodyParams(next)
+                  }}
+                  placeholder={`Sample ${index + 1}`}
+                />
+              ))}
             </div>
           )}
 
-          <Input
-            label="Username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            placeholder="Your name"
-          />
-
-          <Input
-            label="WhatsApp Number"
-            value={phone}
-            onChange={(e) => {
-              setPhone(e.target.value)
-              if (phoneError) setPhoneError('')
-            }}
-            placeholder="919372792693"
-            error={phoneError}
-            inputMode="tel"
-          />
-          <p className="-mt-3 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-            Include country code without spaces (e.g. 91 for India).
-          </p>
-
-          <div>
+          <div
+            className="rounded-xl border p-3"
+            style={{ borderColor: 'var(--border)', background: 'var(--bg-muted, #f8fafc)' }}
+          >
             <div className="mb-2 flex items-center justify-between">
-              <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-                Request payload
-              </p>
-              <button
-                type="button"
-                onClick={handleCopy}
-                className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium hover:bg-[var(--hover)]"
-                style={{ color: 'var(--text-secondary)' }}
-              >
+              <p className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>Payload preview</p>
+              <button type="button" onClick={handleCopy} className="flex items-center gap-1 text-xs font-semibold text-brand-600">
                 {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                 {copied ? 'Copied' : 'Copy'}
               </button>
             </div>
-            <pre
-              className="max-h-72 overflow-auto rounded-xl border p-4 font-mono text-[12px] leading-5"
-              style={{
-                borderColor: 'var(--border)',
-                background: '#0f172a',
-                color: '#e2e8f0',
-              }}
-            >
+            <pre className="max-h-48 overflow-auto text-[11px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
               {payloadJson}
             </pre>
           </div>
         </div>
 
-        <footer
-          className="flex shrink-0 gap-2 border-t px-5 py-4"
-          style={{ borderColor: 'var(--border)' }}
-        >
-          <Button variant="secondary" className="flex-1" onClick={handleCopy}>
-            {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-            Copy JSON
-          </Button>
-          <Button
-            className="flex-1"
-            loading={testMutation.isPending}
-            disabled={!isApproved}
-            onClick={handleSend}
-          >
-            <Send className="h-4 w-4" /> Test
+        <footer className="shrink-0 border-t px-5 py-4" style={{ borderColor: 'var(--border)' }}>
+          <Button className="w-full" loading={testMutation.isPending} onClick={handleSend}>
+            <Send className="h-4 w-4" /> Send test message
           </Button>
         </footer>
       </aside>
