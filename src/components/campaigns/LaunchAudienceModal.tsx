@@ -54,13 +54,11 @@ export function LaunchAudienceModal({ campaign, open, onClose }: Props) {
     queryKey: ['contact-groups'],
     queryFn: () => crmApi.groups().then((r) => unwrap<Group[]>(r.data)),
     enabled: open,
-    refetchOnMount: 'always',
   })
   const { data: contacts } = useQuery({
     queryKey: ['contacts'],
     queryFn: () => crmApi.contacts().then((r) => unwrap<ContactRow[]>(r.data)),
     enabled: open,
-    refetchOnMount: 'always',
   })
 
   const groupList = (groups as Group[]) ?? []

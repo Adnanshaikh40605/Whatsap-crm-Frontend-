@@ -6,6 +6,39 @@ export const api = axios.create({
   headers: { 'Content-Type': 'application/json' },
 })
 
+/** Single in-flight refresh so parallel 401s don't stampede /auth/refresh/. */
+let refreshPromise: Promise<string> | null = null
+
+function clearSessionAndRedirect() {
+  localStorage.clear()
+  if (!window.location.pathname.startsWith('/login')) {
+    window.location.href = '/login'
+  }
+}
+
+async function refreshAccessToken(): Promise<string> {
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      const refresh = localStorage.getItem('refresh_token')
+      if (!refresh) throw new Error('No refresh token')
+      const { data } = await axios.post(`${getApiUrl()}/auth/refresh/`, { refresh })
+      const tokens = data.data?.tokens ?? data
+      if (!tokens?.access) throw new Error('Invalid refresh response')
+      localStorage.setItem('access_token', tokens.access)
+      if (tokens.refresh) localStorage.setItem('refresh_token', tokens.refresh)
+      return tokens.access as string
+    })().finally(() => {
+      refreshPromise = null
+    })
+  }
+  return refreshPromise
+}
+
+function isAuthRefreshRequest(config?: InternalAxiosRequestConfig) {
+  const url = config?.url || ''
+  return url.includes('/auth/refresh/') || url.includes('/auth/login/')
+}
+
 api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   config.baseURL = getApiUrl()
   const token = localStorage.getItem('access_token')
@@ -19,24 +52,26 @@ api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
     const original = error.config as InternalAxiosRequestConfig & { _retry?: boolean }
-    if (error.response?.status === 401 && !original._retry) {
-      original._retry = true
-      const refresh = localStorage.getItem('refresh_token')
-      if (refresh) {
-        try {
-          const { data } = await axios.post(`${getApiUrl()}/auth/refresh/`, { refresh })
-          const tokens = data.data?.tokens ?? data
-          localStorage.setItem('access_token', tokens.access)
-          if (tokens.refresh) localStorage.setItem('refresh_token', tokens.refresh)
-          original.headers.Authorization = `Bearer ${tokens.access}`
-          return api(original)
-        } catch {
-          localStorage.clear()
-          window.location.href = '/login'
-        }
-      }
+    if (!original || error.response?.status !== 401) {
+      return Promise.reject(error)
     }
-    return Promise.reject(error)
+
+    // Never retry the refresh/login call itself — avoids infinite loops.
+    if (isAuthRefreshRequest(original) || original._retry) {
+      if (isAuthRefreshRequest(original)) clearSessionAndRedirect()
+      return Promise.reject(error)
+    }
+
+    original._retry = true
+    try {
+      const access = await refreshAccessToken()
+      original.headers = original.headers ?? {}
+      original.headers.Authorization = `Bearer ${access}`
+      return api(original)
+    } catch {
+      clearSessionAndRedirect()
+      return Promise.reject(error)
+    }
   },
 )
 

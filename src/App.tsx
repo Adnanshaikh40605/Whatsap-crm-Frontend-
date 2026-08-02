@@ -35,7 +35,22 @@ import { BotFlowsPage } from './pages/BotFlowsPage'
 import { FlowBuilderPage } from './pages/FlowBuilderPage'
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
+  defaultOptions: {
+    queries: {
+      staleTime: 60_000,
+      gcTime: 5 * 60_000,
+      retry: (failureCount, error) => {
+        const status = (error as { response?: { status?: number } })?.response?.status
+        // Never auto-retry auth failures — that multiplies send_report + refresh storms.
+        if (status === 401 || status === 403) return false
+        return failureCount < 1
+      },
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      refetchInterval: false,
+      refetchIntervalInBackground: false,
+    },
+  },
 })
 
 export default function App() {

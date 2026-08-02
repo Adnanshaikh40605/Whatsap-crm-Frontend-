@@ -45,19 +45,16 @@ export function CampaignWizard({ open, onClose }: Props) {
     queryKey: orgQueryKey(orgId, 'templates', 'all'),
     queryFn: fetchAllCampaignTemplates,
     enabled: open && Boolean(orgId),
-    refetchOnMount: 'always',
   })
   const { data: groups } = useQuery({
     queryKey: ['contact-groups'],
     queryFn: () => crmApi.groups().then((r) => r.data.results ?? r.data.data ?? r.data),
     enabled: open,
-    refetchOnMount: 'always',
   })
   const { data: contacts } = useQuery({
     queryKey: ['contacts'],
     queryFn: () => crmApi.contacts().then((r) => r.data.results ?? r.data.data ?? r.data),
     enabled: open,
-    refetchOnMount: 'always',
   })
 
   const createMutation = useMutation({

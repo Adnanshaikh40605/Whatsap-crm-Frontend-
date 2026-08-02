@@ -253,12 +253,8 @@ export function TemplatesPage() {
     queryKey: orgQueryKey(orgId, 'templates', 'all'),
     queryFn: fetchAllCampaignTemplates,
     enabled: Boolean(orgId),
-    refetchOnMount: 'always',
-    refetchInterval: (query) => {
-      const templates = (query.state.data as WhatsAppTemplate[] | undefined) ?? []
-      const hasPending = templates.some((t) => t.status === 'pending')
-      return hasPending ? 45000 : false
-    },
+    // No idle polling — Sync from Meta / Refresh actions load fresh data.
+    refetchOnWindowFocus: false,
   })
 
   const allTemplates = (data as WhatsAppTemplate[]) ?? []

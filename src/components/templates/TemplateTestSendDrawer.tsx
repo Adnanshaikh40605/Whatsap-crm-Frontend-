@@ -12,6 +12,7 @@ interface Props {
   open: boolean
   onClose: () => void
   template: WhatsAppTemplate | null
+  onSent?: () => void
 }
 
 function normalizePhone(raw: string) {
@@ -33,7 +34,7 @@ function buildBodyParams(template: WhatsAppTemplate): string[] {
   return []
 }
 
-export function TemplateTestSendDrawer({ open, onClose, template }: Props) {
+export function TemplateTestSendDrawer({ open, onClose, template, onSent }: Props) {
   const { user, organization } = useAuth()
   const toast = useToast()
   const [username, setUsername] = useState('')
@@ -83,6 +84,7 @@ export function TemplateTestSendDrawer({ open, onClose, template }: Props) {
     },
     onSuccess: () => {
       toast.success(`Test message sent to ${normalizePhone(phone)}`)
+      onSent?.()
       onClose()
     },
     onError: (err: { response?: { data?: { message?: string; error?: unknown } } }) => {

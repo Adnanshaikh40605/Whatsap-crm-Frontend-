@@ -60,6 +60,7 @@ export function TemplateDetailPage() {
     queryKey: orgQueryKey(orgId, 'template', id),
     queryFn: () => campaignApi.getTemplate(id!).then((r) => r.data.data ?? r.data),
     enabled: Boolean(id && orgId),
+    refetchOnWindowFocus: false,
   })
 
   const template = data as WhatsAppTemplate | undefined
@@ -70,7 +71,8 @@ export function TemplateDetailPage() {
       status: reportFilter === 'all' ? undefined : reportFilter,
     }).then((r) => r.data.data ?? r.data),
     enabled: Boolean(id && orgId),
-    refetchInterval: 15_000,
+    // Load on open / filter change / manual Refresh only — no background polling.
+    refetchOnWindowFocus: false,
   })
 
   const reportSummary = (reportData as { summary?: Record<string, number> } | undefined)?.summary
@@ -419,6 +421,11 @@ export function TemplateDetailPage() {
         open={testOpen}
         onClose={() => setTestOpen(false)}
         template={template}
+        onSent={() => {
+          queryClient.invalidateQueries({
+            queryKey: orgQueryKey(orgId, 'template-send-report', id),
+          })
+        }}
       />
       {deleteDialog}
     </div>
