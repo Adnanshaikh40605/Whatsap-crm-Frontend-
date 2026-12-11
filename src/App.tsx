@@ -12,6 +12,7 @@ import { ProjectsPage } from './pages/ProjectsPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { InboxPage } from './pages/InboxPage'
 import { CampaignsPage } from './pages/CampaignsPage'
+import { BulkSenderPage } from './pages/BulkSenderPage'
 import { TemplatesPage } from './pages/TemplatesPage'
 import { TemplateDetailPage } from './pages/TemplateDetailPage'
 import { CreateTemplatePage } from './pages/CreateTemplatePage'
@@ -77,6 +78,7 @@ export default function App() {
               <Route path="/whatsapp-crm/templates/new" element={<CreateTemplatePage />} />
               <Route path="/whatsapp-crm/templates/:id" element={<TemplateDetailPage />} />
               <Route path="/whatsapp-crm/campaigns" element={<CampaignsPage />} />
+              <Route path="/whatsapp-crm/bulk-sender" element={<BulkSenderPage />} />
               <Route path="/whatsapp-crm/campaigns/:id" element={<CampaignDetailPage />} />
               <Route path="/whatsapp-crm/contacts" element={<ContactsPage />} />
               <Route path="/whatsapp-crm/contact-groups" element={<ContactsPage />} />

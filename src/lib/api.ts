@@ -185,6 +185,16 @@ export const campaignApi = {
   uploadMedia: (data: FormData) => api.post('/campaigns/media/', data, {
     headers: { 'Content-Type': 'multipart/form-data' },
   }),
+  bulkList: () => api.get('/campaigns/bulk/'),
+  bulkDetail: (id: string) => api.get(`/campaigns/bulk/${id}/`),
+  bulkValidate: (data: FormData) => api.post('/campaigns/bulk/validate-numbers/', data, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  }),
+  bulkSend: (data: Record<string, unknown>) => api.post('/campaigns/bulk/send/', data),
+  bulkPause: (id: string) => api.post(`/campaigns/bulk/${id}/pause/`),
+  bulkResume: (id: string) => api.post(`/campaigns/bulk/${id}/resume/`),
+  bulkStop: (id: string) => api.post(`/campaigns/bulk/${id}/stop/`),
+  bulkFailedCsv: (id: string) => api.get(`/campaigns/bulk/${id}/failed.csv`, { responseType: 'blob' }),
 }
 
 export const automationApi = {
