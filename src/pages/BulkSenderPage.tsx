@@ -520,8 +520,14 @@ export function BulkSenderPage() {
                   type="button"
                   className="mb-2 flex w-full flex-col items-center justify-center rounded-lg border-2 border-dashed border-[#9fcfbf] bg-white py-5 text-sm font-semibold text-[#146c54] hover:bg-[#eef8f3]"
                   onClick={() => mediaFileRef.current?.click()}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    const file = e.dataTransfer.files?.[0]
+                    if (file) uploadMedia.mutate(file)
+                  }}
                 >
-                  {uploadMedia.isPending ? 'Uploading…' : `Upload ${format.toLowerCase()} from your computer`}
+                  {uploadMedia.isPending ? 'Uploading…' : `Drag and drop a ${format.toLowerCase()} here, or click to upload`}
                   <span className="mt-1 text-[11px] font-normal text-[#5b726a]">
                     {format === 'IMAGE' ? 'JPG or PNG, up to 5 MB' : format === 'VIDEO' ? 'MP4, up to 16 MB' : 'PDF, up to 100 MB'}
                   </span>

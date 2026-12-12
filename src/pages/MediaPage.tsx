@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileText, Image, Upload, Video } from 'lucide-react'
 import { campaignApi } from '../lib/api'
@@ -24,6 +24,13 @@ const assetIcons = {
   pdf: FileText,
 }
 
+function detectAssetType(file: File): MediaAsset['asset_type'] {
+  if (file.type.startsWith('image/')) return 'image'
+  if (file.type.startsWith('video/')) return 'video'
+  if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) return 'pdf'
+  return 'document'
+}
+
 function formatBytes(value: number) {
   if (!value) return '-'
   const units = ['B', 'KB', 'MB', 'GB']
@@ -39,9 +46,11 @@ function formatBytes(value: number) {
 export function MediaPage() {
   const queryClient = useQueryClient()
   const [search, setSearch] = useState('')
-  const [name, setName] = useState('')
-  const [assetType, setAssetType] = useState<MediaAsset['asset_type']>('image')
-  const [file, setFile] = useState<File | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const [uploadError, setUploadError] = useState('')
+  const [uploadingNames, setUploadingNames] = useState<string[]>([])
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [brokenThumbs, setBrokenThumbs] = useState<Record<string, boolean>>({})
 
   const { data, isLoading } = useQuery({
     queryKey: ['media-assets'],
@@ -54,19 +63,36 @@ export function MediaPage() {
   }), [data, search])
 
   const upload = useMutation({
-    mutationFn: () => {
+    mutationFn: (file: File) => {
       const payload = new FormData()
-      payload.append('name', name || file?.name || 'WhatsApp media')
-      payload.append('asset_type', assetType)
-      if (file) payload.append('file', file)
+      payload.append('name', file.name)
+      payload.append('asset_type', detectAssetType(file))
+      payload.append('file', file)
       return campaignApi.uploadMedia(payload)
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['media-assets'] })
-      setName('')
-      setFile(null)
-    },
   })
+
+  const uploadFiles = async (list: FileList | File[] | null) => {
+    const files = Array.from(list ?? [])
+    if (!files.length) return
+    setUploadError('')
+    setUploadingNames(files.map((f) => f.name))
+    const failed: string[] = []
+    for (const file of files) {
+      if (file.size > 100 * 1024 * 1024) {
+        failed.push(`${file.name} (over 100 MB)`)
+        continue
+      }
+      try {
+        await upload.mutateAsync(file)
+      } catch {
+        failed.push(file.name)
+      }
+    }
+    setUploadingNames([])
+    await queryClient.invalidateQueries({ queryKey: ['media-assets'] })
+    if (failed.length) setUploadError(`Could not upload: ${failed.join(', ')}`)
+  }
 
   return (
     <div className="space-y-4">
@@ -80,46 +106,73 @@ export function MediaPage() {
           <Upload className="h-4 w-4 text-brand-600" />
           <h3 className="font-semibold" style={{ color: 'var(--text-primary)' }}>Upload media</h3>
         </div>
-        <div className="grid gap-3 lg:grid-cols-[1fr_180px_1.4fr_auto]">
-          <input
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="Display name"
-            className="h-11 rounded-lg border px-3 py-2 text-sm focus:border-[#1876f2] focus:outline-none"
-            style={{ background: 'var(--bg)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
-          />
-          <select
-            value={assetType}
-            onChange={(event) => setAssetType(event.target.value as MediaAsset['asset_type'])}
-            className="h-11 rounded-lg border px-3 py-2 text-sm focus:border-[#1876f2] focus:outline-none"
-            style={{ background: 'var(--bg)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
-          >
-            <option value="image">Image</option>
-            <option value="video">Video</option>
-            <option value="pdf">PDF</option>
-            <option value="document">Document</option>
-          </select>
-          <input
-            type="file"
-            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-            className="h-11 rounded-lg border px-3 py-2 text-sm focus:border-[#1876f2] focus:outline-none"
-            style={{ background: 'var(--bg)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
-          />
-          <Button onClick={() => file && upload.mutate()} loading={upload.isPending} disabled={!file}>
-            Upload
-          </Button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept="image/*,video/*,.pdf,.doc,.docx"
+          className="hidden"
+          onChange={(event) => {
+            void uploadFiles(event.target.files)
+            event.target.value = ''
+          }}
+        />
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => fileInputRef.current?.click()}
+          onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') fileInputRef.current?.click() }}
+          onDragOver={(event) => { event.preventDefault(); setDragging(true) }}
+          onDragEnter={(event) => { event.preventDefault(); setDragging(true) }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => {
+            event.preventDefault()
+            setDragging(false)
+            void uploadFiles(event.dataTransfer.files)
+          }}
+          className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-8 text-center transition-colors ${
+            dragging ? 'border-[#128c7e] bg-[#e6f6f1]' : 'border-[#9fcfbf] bg-[#f7fbf9] hover:bg-[#eef8f3]'
+          }`}
+        >
+          <Upload className="mb-2 h-6 w-6 text-[#128c7e]" />
+          {uploadingNames.length ? (
+            <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+              Uploading {uploadingNames.length} file{uploadingNames.length > 1 ? 's' : ''}…
+            </p>
+          ) : (
+            <>
+              <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                {dragging ? 'Drop to upload' : 'Drag and drop files here, or click to choose'}
+              </p>
+              <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary, #5b726a)' }}>
+                Images (JPG, PNG), videos (MP4), PDFs and documents. You can select several at once.
+              </p>
+            </>
+          )}
         </div>
+        {uploadError && <p className="mt-2 text-sm text-red-600">{uploadError}</p>}
       </div>
 
       <DataTable
         columns={[
           { key: 'name', label: 'File', render: (asset) => {
             const Icon = assetIcons[asset.asset_type] ?? FileText
+            const showThumb = asset.asset_type === 'image' && asset.file_url && !brokenThumbs[asset.id]
             return (
               <div className="flex items-center gap-2">
-                <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
-                  <Icon className="h-4 w-4" />
-                </span>
+                {showThumb ? (
+                  <img
+                    src={asset.file_url}
+                    alt={asset.name}
+                    loading="lazy"
+                    onError={() => setBrokenThumbs((prev) => ({ ...prev, [asset.id]: true }))}
+                    className="h-10 w-10 rounded-lg border object-cover"
+                  />
+                ) : (
+                  <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-50 text-brand-600" title={asset.asset_type === 'image' ? 'Preview unavailable. Upload this image again.' : undefined}>
+                    <Icon className="h-4 w-4" />
+                  </span>
+                )}
                 <span className="font-medium">{asset.name}</span>
               </div>
             )
