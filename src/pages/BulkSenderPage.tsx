@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { campaignApi } from '../lib/api'
@@ -101,7 +101,13 @@ export function BulkSenderPage() {
   const batchQuery = useQuery({
     queryKey: ['bulk-batch', batchId],
     enabled: Boolean(batchId),
-    queryFn: () => campaignApi.bulkDetail(batchId).then((r) => unwrap<BulkBatch>(r.data)),
+    queryFn: () => campaignApi.bulkDetail(batchId).then((r) => {
+      const detail = unwrap<BulkBatch>(r.data)
+      if (detail.status === 'completed' || detail.status === 'stopped') {
+        queryClient.invalidateQueries({ queryKey: ['bulk-history'] })
+      }
+      return detail
+    }),
     refetchInterval: (query) => {
       const status = query.state.data?.status
       return status === 'running' || status === 'paused' ? 1500 : false
@@ -120,13 +126,6 @@ export function BulkSenderPage() {
     || languages[0]
     || null
 
-  useEffect(() => {
-    if (!templateId && selected) {
-      setTemplateId(selected.id)
-      setLanguage(selected.language)
-    }
-  }, [templateId, selected])
-
   const format = headerFormat(selected)
   const needsMedia = ['IMAGE', 'VIDEO', 'DOCUMENT'].includes(format)
   const placeholders = bodyPlaceholders(selected?.body || '')
@@ -142,6 +141,13 @@ export function BulkSenderPage() {
     if (String(btn.type || '').toUpperCase() !== 'URL' || !String(btn.url || '').includes('{{')) return true
     return Boolean((buttonValues[String(index)] || '').trim())
   })
+  const testPassed = [batch, ...(historyQuery.data ?? [])].some((item) => (
+    Boolean(item)
+    && item!.isTest
+    && item!.status === 'completed'
+    && item!.sentCount > 0
+    && item!.templateName === selected?.name
+  ))
   const canSend = cleaned.validCount > 0 && Boolean(selected) && mediaReady && varsReady && dynamicButtonsReady && apiLive
 
   const applyClean = (text: string, rewrite = true) => {
@@ -276,8 +282,8 @@ export function BulkSenderPage() {
       setError('WhatsApp API is not LIVE for this workspace.')
       return
     }
-    if (sendTestFirst && !testNumber.trim()) {
-      setError('Enter a test number, or send the test before starting the bulk send.')
+    if (sendTestFirst && !testPassed) {
+      setError('Enter a test number and press Send test first. Bulk send unlocks after the test is sent.')
       return
     }
     setConfirmOpen(true)
@@ -554,13 +560,22 @@ export function BulkSenderPage() {
           <input value={sourceTag} onChange={(e) => setSourceTag(e.target.value)} placeholder="bulk-sender" className="mt-1 mb-2 h-10 w-full rounded-lg border border-[#d5e6de] px-2 text-sm" />
           <label className="text-xs font-semibold text-[#3d5c52]">Delay between messages (ms)</label>
           <input type="number" min={0} max={10000} value={delayMs} onChange={(e) => setDelayMs(Number(e.target.value) || 0)} className="mt-1 mb-2 h-10 w-full rounded-lg border border-[#d5e6de] px-2 text-sm" />
+          <label className="text-xs font-semibold text-[#3d5c52]">Test number</label>
+          <input
+            value={testNumber}
+            onChange={(e) => setTestNumber(e.target.value)}
+            placeholder="9372792693"
+            inputMode="tel"
+            className="mt-1 mb-1 h-10 w-full rounded-lg border border-[#d5e6de] px-2 text-sm"
+          />
+          <p className="mb-2 text-[11px] leading-4 text-[#5b726a]">
+            Enter one number and press <b>Send test</b> to check this template before the full list. Only this number receives the test.
+          </p>
           <label className="mb-2 flex items-center gap-2 text-sm text-[#12352c]">
             <input type="checkbox" checked={sendTestFirst} onChange={(e) => setSendTestFirst(e.target.checked)} />
-            Send a test first
+            Require a successful test before bulk send
           </label>
-          {(sendTestFirst || testNumber) && (
-            <input value={testNumber} onChange={(e) => setTestNumber(e.target.value)} placeholder="Test number" className="mb-2 h-10 w-full rounded-lg border border-[#d5e6de] px-2 text-sm" />
-          )}
+          {testPassed && <p className="mb-2 text-xs font-semibold text-[#146c54]">Test sent. You can start the bulk send.</p>}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
