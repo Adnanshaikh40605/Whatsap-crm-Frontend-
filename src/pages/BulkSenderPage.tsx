@@ -438,6 +438,21 @@ export function BulkSenderPage() {
                   className="h-10 w-full rounded-lg border border-[#d5e6de] px-2 text-sm"
                 />
               ))}
+              <p className="text-[11px] leading-4 text-[#5b726a]">
+                Whatever you type here is sent to every number in the list. For a greeting name, use a general word:
+              </p>
+              <div className="flex gap-2">
+                {['Customer', 'Sir/Madam'].map((word) => (
+                  <button
+                    key={word}
+                    type="button"
+                    className="rounded-full border border-[#9fcfbf] bg-white px-3 py-1 text-xs font-semibold text-[#146c54]"
+                    onClick={() => setBodyValues((prev) => ({ ...prev, [placeholders[0]]: word }))}
+                  >
+                    {word}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
           {headerPlaceholders.length > 0 && (
@@ -469,45 +484,11 @@ export function BulkSenderPage() {
           })}
 
           {needsMedia && (
-            <div className="mt-3 space-y-2">
-              <label className="block text-xs font-semibold text-[#3d5c52]">Image URL</label>
-              <input
-                value={mediaUrl}
-                onChange={(e) => setMediaUrl(e.target.value)}
-                placeholder="https:// direct public media URL"
-                className="h-10 w-full rounded-lg border border-[#d5e6de] px-2 text-sm"
-              />
-              <p className="text-[11px] leading-4 text-[#5b726a]">Paste a direct public HTTPS URL. Localhost links cannot be fetched by WhatsApp.</p>
-              {format === 'DOCUMENT' && (
-                <input
-                  value={filename}
-                  onChange={(e) => setFilename(e.target.value)}
-                  placeholder="Filename (optional)"
-                  className="h-10 w-full rounded-lg border border-[#d5e6de] px-2 text-sm"
-                />
-              )}
-              {format !== 'DOCUMENT' && (
-                <input
-                  value={filename}
-                  onChange={(e) => setFilename(e.target.value)}
-                  placeholder="Filename (optional)"
-                  className="h-10 w-full rounded-lg border border-[#d5e6de] px-2 text-sm"
-                />
-              )}
-              <select
-                value={mediaAssetId}
-                onChange={(e) => setMediaAssetId(e.target.value)}
-                className="h-10 w-full rounded-lg border border-[#d5e6de] px-2 text-sm"
-              >
-                <option value="">Media Library</option>
-                {(mediaQuery.data ?? [])
-                  .filter((asset) => {
-                    if (format === 'IMAGE') return asset.asset_type === 'image'
-                    if (format === 'VIDEO') return asset.asset_type === 'video'
-                    return asset.asset_type === 'document' || asset.asset_type === 'pdf'
-                  })
-                  .map((asset) => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
-              </select>
+            <div className="mt-3 rounded-xl border border-[#9fcfbf] bg-[#f4fbf8] p-3">
+              <p className="text-sm font-semibold text-[#12352c]">Header {format.toLowerCase()} <span className="text-red-600">*</span></p>
+              <p className="mb-2 text-[11px] leading-4 text-[#5b726a]">
+                This template needs a {format.toLowerCase()}. Upload it here, pick one from the Media Library, or paste a public link.
+              </p>
               <input
                 ref={mediaFileRef}
                 type="file"
@@ -519,9 +500,72 @@ export function BulkSenderPage() {
                   e.target.value = ''
                 }}
               />
-              <button type="button" className="w-full rounded-lg border border-dashed border-[#9fcfbf] py-2 text-sm font-semibold text-[#146c54]" onClick={() => mediaFileRef.current?.click()}>
-                {uploadMedia.isPending ? 'Uploading…' : 'Choose media file'}
-              </button>
+              {previewUrl && format === 'IMAGE' ? (
+                <div className="mb-2 flex items-center gap-3 rounded-lg border border-[#d5e6de] bg-white p-2">
+                  <img src={previewUrl} alt="Selected header" className="h-16 w-16 rounded object-cover" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-semibold text-[#12352c]">{selectedAsset?.name || 'Image from link'}</p>
+                    <p className="text-[11px] text-[#146c54]">Image ready</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="rounded-lg border border-red-200 px-2 py-1 text-xs font-semibold text-red-700"
+                    onClick={() => { setMediaAssetId(''); setMediaUrl('') }}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="mb-2 flex w-full flex-col items-center justify-center rounded-lg border-2 border-dashed border-[#9fcfbf] bg-white py-5 text-sm font-semibold text-[#146c54] hover:bg-[#eef8f3]"
+                  onClick={() => mediaFileRef.current?.click()}
+                >
+                  {uploadMedia.isPending ? 'Uploading…' : `Upload ${format.toLowerCase()} from your computer`}
+                  <span className="mt-1 text-[11px] font-normal text-[#5b726a]">
+                    {format === 'IMAGE' ? 'JPG or PNG, up to 5 MB' : format === 'VIDEO' ? 'MP4, up to 16 MB' : 'PDF, up to 100 MB'}
+                  </span>
+                </button>
+              )}
+              {previewUrl && (
+                <button
+                  type="button"
+                  className="mb-2 w-full rounded-lg border border-[#9fcfbf] bg-white py-1.5 text-xs font-semibold text-[#146c54]"
+                  onClick={() => mediaFileRef.current?.click()}
+                >
+                  {uploadMedia.isPending ? 'Uploading…' : `Upload a different ${format.toLowerCase()}`}
+                </button>
+              )}
+              <label className="block text-[11px] font-semibold text-[#3d5c52]">Or choose from Media Library</label>
+              <select
+                value={mediaAssetId}
+                onChange={(e) => { setMediaAssetId(e.target.value); if (e.target.value) setMediaUrl('') }}
+                className="mb-2 mt-1 h-10 w-full rounded-lg border border-[#d5e6de] bg-white px-2 text-sm"
+              >
+                <option value="">Select from library</option>
+                {(mediaQuery.data ?? [])
+                  .filter((asset) => {
+                    if (format === 'IMAGE') return asset.asset_type === 'image'
+                    if (format === 'VIDEO') return asset.asset_type === 'video'
+                    return asset.asset_type === 'document' || asset.asset_type === 'pdf'
+                  })
+                  .map((asset) => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
+              </select>
+              <label className="block text-[11px] font-semibold text-[#3d5c52]">Or paste a public image link (https://)</label>
+              <input
+                value={mediaUrl}
+                onChange={(e) => { setMediaUrl(e.target.value); if (e.target.value) setMediaAssetId('') }}
+                placeholder="https://example.com/offer.jpg"
+                className="mt-1 h-10 w-full rounded-lg border border-[#d5e6de] bg-white px-2 text-sm"
+              />
+              {format === 'DOCUMENT' && (
+                <input
+                  value={filename}
+                  onChange={(e) => setFilename(e.target.value)}
+                  placeholder="Filename shown in WhatsApp (optional)"
+                  className="mt-2 h-10 w-full rounded-lg border border-[#d5e6de] bg-white px-2 text-sm"
+                />
+              )}
             </div>
           )}
 
