@@ -22,8 +22,15 @@ export function LoginPage() {
     try {
       await login(username, password)
       navigate('/')
-    } catch {
-      setError('Invalid username or password')
+    } catch (err: unknown) {
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (!status) {
+        setError('Cannot reach the server. Check your connection and try again.')
+      } else if (status === 401 || status === 400) {
+        setError('Invalid username or password')
+      } else {
+        setError('Sign in failed. Please try again.')
+      }
     } finally {
       setLoading(false)
     }
