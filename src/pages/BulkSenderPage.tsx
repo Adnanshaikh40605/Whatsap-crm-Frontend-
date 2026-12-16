@@ -261,6 +261,44 @@ export function BulkSenderPage() {
     applyClean(`${numbers}\n${text}`)
   }
 
+  const failedRows = useMemo(() => {
+    const rows = batch?.results || []
+    return rows.filter((row) => {
+      const status = String(row.status || '').toLowerCase()
+      return status === 'failed' || status === 'skipped'
+    })
+  }, [batch?.results])
+
+  const failedPhonesText = useMemo(
+    () => failedRows.map((row) => row.phone).filter(Boolean).join('\n'),
+    [failedRows],
+  )
+
+  const loadFailedForResend = () => {
+    if (!failedPhonesText) {
+      setError('No failed numbers in this batch.')
+      return
+    }
+    setError('')
+    setNumbers(failedPhonesText)
+    setCleaned(cleanIndianNumbers(failedPhonesText))
+    if (!batchName.trim() && batch?.batchName) {
+      setBatchName(`${batch.batchName}_retry_failed`)
+    } else if (batch?.batchName && !batchName.includes('retry')) {
+      setBatchName(`${batch.batchName}_retry_failed`)
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const copyFailedNumbers = async () => {
+    if (!failedPhonesText) return
+    try {
+      await navigator.clipboard.writeText(failedPhonesText)
+    } catch {
+      setError('Could not copy failed numbers.')
+    }
+  }
+
   const downloadFailed = async () => {
     if (!batchId) return
     const response = await campaignApi.bulkFailedCsv(batchId)
@@ -664,9 +702,74 @@ export function BulkSenderPage() {
                 <div className="rounded-lg bg-[#f4fbf7] p-2"><b>{batch.failedCount}</b><br />Failed</div>
                 <div className="rounded-lg bg-[#f4fbf7] p-2"><b>{batch.skippedCount}</b><br />Skipped</div>
               </div>
-              <button type="button" onClick={() => void downloadFailed()} className="mt-2 text-xs font-semibold text-[#128c7e]">Download failed numbers</button>
-              {batch.campaignId && <Link className="ml-3 text-xs font-semibold text-[#128c7e]" to={`/whatsapp-crm/campaigns/${batch.campaignId}`}>Open in Campaigns</Link>}
-              <div className="mt-2 max-h-64 overflow-auto rounded-lg border border-[#e5efe9]">
+              {batch.campaignId && (
+                <Link className="mt-2 inline-block text-xs font-semibold text-[#128c7e]" to={`/whatsapp-crm/campaigns/${batch.campaignId}`}>
+                  Open in Campaigns
+                </Link>
+              )}
+
+              <div className="mt-3 rounded-xl border border-red-100 bg-[#fff8f7] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-semibold text-[#9a3412]">
+                    Failed numbers ({failedRows.length || batch.failedCount})
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={!failedRows.length}
+                      onClick={loadFailedForResend}
+                      className="rounded-lg bg-[#9a3412] px-2.5 py-1.5 text-[11px] font-semibold text-white disabled:opacity-40"
+                    >
+                      Load for resend
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!failedRows.length}
+                      onClick={() => void copyFailedNumbers()}
+                      className="rounded-lg border border-red-200 px-2.5 py-1.5 text-[11px] font-semibold text-[#9a3412] disabled:opacity-40"
+                    >
+                      Copy list
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void downloadFailed()}
+                      className="rounded-lg border border-red-200 px-2.5 py-1.5 text-[11px] font-semibold text-[#9a3412]"
+                    >
+                      Download CSV
+                    </button>
+                  </div>
+                </div>
+                <p className="mt-1 text-[11px] leading-4 text-[#9a3412]/80">
+                  Meta blocked many deliveries (often code 131049). Load this list into Phone numbers, keep the same template, then start a new bulk send.
+                </p>
+                {failedRows.length > 0 ? (
+                  <div className="mt-2 max-h-48 overflow-auto rounded-lg border border-red-100 bg-white">
+                    <table className="w-full text-left text-xs">
+                      <thead className="sticky top-0 bg-[#fff1ef]">
+                        <tr>
+                          <th className="p-2">#</th>
+                          <th className="p-2">Phone</th>
+                          <th className="p-2">Error</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {failedRows.map((row, index) => (
+                          <tr key={`${row.phone}-${index}`} className="border-t border-[#fde8e4]">
+                            <td className="p-2 text-[#9a3412]/60">{index + 1}</td>
+                            <td className="p-2 font-medium text-[#12352c]">{row.phone}</td>
+                            <td className="p-2 text-red-700">{row.error || row.status}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="mt-2 text-xs text-[#5b726a]">No failed numbers in this batch.</p>
+                )}
+              </div>
+
+              <div className="mt-3 max-h-48 overflow-auto rounded-lg border border-[#e5efe9]">
+                <p className="sticky top-0 bg-[#f4fbf7] px-2 py-1.5 text-[11px] font-semibold text-[#146c54]">All results</p>
                 <table className="w-full text-left text-xs">
                   <thead className="bg-[#f4fbf7]">
                     <tr><th className="p-2">Phone</th><th className="p-2">Status</th><th className="p-2">Message ID</th><th className="p-2">Error</th></tr>
