@@ -58,6 +58,38 @@ function buttonLabel(raw: unknown) {
   return `Quick Reply · ${btn.text || 'Reply'}`
 }
 
+function formatBulkPhone(phone: string) {
+  const digits = String(phone || '').replace(/\D/g, '')
+  const ten = digits.length >= 10 ? digits.slice(-10) : digits
+  if (ten.length === 10) return `+91 ${ten.slice(0, 5)} ${ten.slice(5)}`
+  return phone || '—'
+}
+
+function shortBulkError(raw: string | undefined, fallback = '') {
+  const text = String(raw || '').trim()
+  if (!text) return fallback
+  try {
+    const parsed = JSON.parse(text.replace(/'/g, '"'))
+    const first = Array.isArray(parsed) ? parsed[0] : parsed
+    if (first && typeof first === 'object') {
+      const code = first.code ?? first.error_code
+      const title = first.title || first.message || first.error_data?.details || ''
+      if (code && title) return `${code}: ${String(title).slice(0, 80)}`
+      if (title) return String(title).slice(0, 100)
+      if (code) return `Error ${code}`
+    }
+  } catch {
+    const codeMatch = text.match(/['"]?code['"]?\s*[:=]\s*['"]?(\d+)/i)
+    const titleMatch = text.match(/['"]?title['"]?\s*[:=]\s*['"]([^'"]+)/i)
+    if (codeMatch && titleMatch) return `${codeMatch[1]}: ${titleMatch[1].slice(0, 80)}`
+    if (codeMatch) return `Error ${codeMatch[1]}`
+  }
+  return text.length > 100 ? `${text.slice(0, 97)}…` : text
+}
+
+const SUCCESS_STATUSES = new Set(['accepted', 'sent', 'delivered', 'read'])
+const FAILED_STATUSES = new Set(['failed', 'skipped'])
+
 export function BulkSenderPage() {
   const { organization } = useAuth()
   const queryClient = useQueryClient()
@@ -261,41 +293,45 @@ export function BulkSenderPage() {
     applyClean(`${numbers}\n${text}`)
   }
 
-  const failedRows = useMemo(() => {
-    const rows = batch?.results || []
-    return rows.filter((row) => {
-      const status = String(row.status || '').toLowerCase()
-      return status === 'failed' || status === 'skipped'
-    })
-  }, [batch?.results])
+  const failedRows = useMemo(
+    () => (batch?.results || []).filter((row) => FAILED_STATUSES.has(String(row.status || '').toLowerCase())),
+    [batch?.results],
+  )
+
+  const successRows = useMemo(
+    () => (batch?.results || []).filter((row) => SUCCESS_STATUSES.has(String(row.status || '').toLowerCase())),
+    [batch?.results],
+  )
 
   const failedPhonesText = useMemo(
     () => failedRows.map((row) => row.phone).filter(Boolean).join('\n'),
     [failedRows],
   )
 
-  const loadFailedForResend = () => {
-    if (!failedPhonesText) {
-      setError('No failed numbers in this batch.')
+  const successPhonesText = useMemo(
+    () => successRows.map((row) => row.phone).filter(Boolean).join('\n'),
+    [successRows],
+  )
+
+  const loadPhonesForResend = (text: string, label: string) => {
+    if (!text) {
+      setError(`No ${label} numbers in this batch.`)
       return
     }
     setError('')
-    setNumbers(failedPhonesText)
-    setCleaned(cleanIndianNumbers(failedPhonesText))
-    if (!batchName.trim() && batch?.batchName) {
-      setBatchName(`${batch.batchName}_retry_failed`)
-    } else if (batch?.batchName && !batchName.includes('retry')) {
-      setBatchName(`${batch.batchName}_retry_failed`)
-    }
+    setNumbers(text)
+    setCleaned(cleanIndianNumbers(text))
+    const base = batch?.batchName || 'bulk'
+    setBatchName(`${base}_retry_${label}`)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  const copyFailedNumbers = async () => {
-    if (!failedPhonesText) return
+  const copyPhoneList = async (text: string, label: string) => {
+    if (!text) return
     try {
-      await navigator.clipboard.writeText(failedPhonesText)
+      await navigator.clipboard.writeText(text)
     } catch {
-      setError('Could not copy failed numbers.')
+      setError(`Could not copy ${label} numbers.`)
     }
   }
 
@@ -306,6 +342,17 @@ export function BulkSenderPage() {
     const link = document.createElement('a')
     link.href = url
     link.download = `${batch?.batchName || 'bulk'}-failed.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const downloadPhoneList = (text: string, suffix: string) => {
+    if (!text) return
+    const blob = new Blob([`phone\n${text.split('\n').join('\n')}\n`], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${batch?.batchName || 'bulk'}-${suffix}.csv`
     link.click()
     URL.revokeObjectURL(url)
   }
@@ -708,83 +755,125 @@ export function BulkSenderPage() {
                 </Link>
               )}
 
-              <div className="mt-3 rounded-xl border border-red-100 bg-[#fff8f7] p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm font-semibold text-[#9a3412]">
-                    Failed numbers ({failedRows.length || batch.failedCount})
+              <div className="mt-3 grid gap-3">
+                <div className="rounded-xl border border-red-100 bg-[#fff8f7] p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-[#9a3412]">
+                      Failed numbers ({failedRows.length || batch.failedCount})
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={!failedRows.length}
+                        onClick={() => loadPhonesForResend(failedPhonesText, 'failed')}
+                        className="rounded-lg bg-[#9a3412] px-2.5 py-1.5 text-[11px] font-semibold text-white disabled:opacity-40"
+                      >
+                        Load for resend
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!failedRows.length}
+                        onClick={() => void copyPhoneList(failedPhonesText, 'failed')}
+                        className="rounded-lg border border-red-200 px-2.5 py-1.5 text-[11px] font-semibold text-[#9a3412] disabled:opacity-40"
+                      >
+                        Copy
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void downloadFailed()}
+                        className="rounded-lg border border-red-200 px-2.5 py-1.5 text-[11px] font-semibold text-[#9a3412]"
+                      >
+                        CSV
+                      </button>
+                    </div>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-4 text-[#9a3412]/80">
+                    Clean list for retry. Meta often blocks with code 131049.
                   </p>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      disabled={!failedRows.length}
-                      onClick={loadFailedForResend}
-                      className="rounded-lg bg-[#9a3412] px-2.5 py-1.5 text-[11px] font-semibold text-white disabled:opacity-40"
-                    >
-                      Load for resend
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!failedRows.length}
-                      onClick={() => void copyFailedNumbers()}
-                      className="rounded-lg border border-red-200 px-2.5 py-1.5 text-[11px] font-semibold text-[#9a3412] disabled:opacity-40"
-                    >
-                      Copy list
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void downloadFailed()}
-                      className="rounded-lg border border-red-200 px-2.5 py-1.5 text-[11px] font-semibold text-[#9a3412]"
-                    >
-                      Download CSV
-                    </button>
-                  </div>
-                </div>
-                <p className="mt-1 text-[11px] leading-4 text-[#9a3412]/80">
-                  Meta blocked many deliveries (often code 131049). Load this list into Phone numbers, keep the same template, then start a new bulk send.
-                </p>
-                {failedRows.length > 0 ? (
-                  <div className="mt-2 max-h-48 overflow-auto rounded-lg border border-red-100 bg-white">
-                    <table className="w-full text-left text-xs">
-                      <thead className="sticky top-0 bg-[#fff1ef]">
-                        <tr>
-                          <th className="p-2">#</th>
-                          <th className="p-2">Phone</th>
-                          <th className="p-2">Error</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {failedRows.map((row, index) => (
-                          <tr key={`${row.phone}-${index}`} className="border-t border-[#fde8e4]">
-                            <td className="p-2 text-[#9a3412]/60">{index + 1}</td>
-                            <td className="p-2 font-medium text-[#12352c]">{row.phone}</td>
-                            <td className="p-2 text-red-700">{row.error || row.status}</td>
+                  {failedRows.length > 0 ? (
+                    <div className="mt-2 max-h-56 overflow-auto rounded-lg border border-red-100 bg-white">
+                      <table className="w-full text-left text-xs">
+                        <thead className="sticky top-0 bg-[#fff1ef]">
+                          <tr>
+                            <th className="w-10 p-2">#</th>
+                            <th className="p-2">Number</th>
+                            <th className="p-2">Reason</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <p className="mt-2 text-xs text-[#5b726a]">No failed numbers in this batch.</p>
-                )}
-              </div>
+                        </thead>
+                        <tbody>
+                          {failedRows.map((row, index) => (
+                            <tr key={`failed-${row.phone}-${index}`} className="border-t border-[#fde8e4]">
+                              <td className="p-2 tabular-nums text-[#9a3412]/60">{index + 1}</td>
+                              <td className="whitespace-nowrap p-2 font-semibold tabular-nums text-[#12352c]">
+                                {formatBulkPhone(row.phone)}
+                              </td>
+                              <td className="p-2 text-[#9a3412]" title={row.error || row.status}>
+                                {shortBulkError(row.error, row.status)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-xs text-[#5b726a]">No failed numbers yet.</p>
+                  )}
+                </div>
 
-              <div className="mt-3 max-h-48 overflow-auto rounded-lg border border-[#e5efe9]">
-                <p className="sticky top-0 bg-[#f4fbf7] px-2 py-1.5 text-[11px] font-semibold text-[#146c54]">All results</p>
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[#f4fbf7]">
-                    <tr><th className="p-2">Phone</th><th className="p-2">Status</th><th className="p-2">Message ID</th><th className="p-2">Error</th></tr>
-                  </thead>
-                  <tbody>
-                    {(batch.results || []).map((row) => (
-                      <tr key={row.phone} className="border-t border-[#eef5f1]">
-                        <td className="p-2">{row.phone}</td>
-                        <td className="p-2">{row.status}</td>
-                        <td className="max-w-[90px] truncate p-2">{row.message_id || '—'}</td>
-                        <td className="p-2 text-red-700">{row.error || ''}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <div className="rounded-xl border border-[#cfe8dc] bg-[#f4fbf7] p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-[#146c54]">
+                      Success numbers ({successRows.length || batch.deliveredCount || batch.sentCount})
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={!successRows.length}
+                        onClick={() => void copyPhoneList(successPhonesText, 'success')}
+                        className="rounded-lg border border-[#9ecfbe] px-2.5 py-1.5 text-[11px] font-semibold text-[#146c54] disabled:opacity-40"
+                      >
+                        Copy
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!successRows.length}
+                        onClick={() => downloadPhoneList(successPhonesText, 'success')}
+                        className="rounded-lg border border-[#9ecfbe] px-2.5 py-1.5 text-[11px] font-semibold text-[#146c54] disabled:opacity-40"
+                      >
+                        CSV
+                      </button>
+                    </div>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-4 text-[#3d5c52]">
+                    Delivered / sent / accepted numbers from this batch.
+                  </p>
+                  {successRows.length > 0 ? (
+                    <div className="mt-2 max-h-56 overflow-auto rounded-lg border border-[#d7ebe2] bg-white">
+                      <table className="w-full text-left text-xs">
+                        <thead className="sticky top-0 bg-[#e7f6ef]">
+                          <tr>
+                            <th className="w-10 p-2">#</th>
+                            <th className="p-2">Number</th>
+                            <th className="p-2">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {successRows.map((row, index) => (
+                            <tr key={`ok-${row.phone}-${index}`} className="border-t border-[#eef5f1]">
+                              <td className="p-2 tabular-nums text-[#5b726a]">{index + 1}</td>
+                              <td className="whitespace-nowrap p-2 font-semibold tabular-nums text-[#12352c]">
+                                {formatBulkPhone(row.phone)}
+                              </td>
+                              <td className="p-2 capitalize text-[#146c54]">{row.status}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-xs text-[#5b726a]">No success numbers yet.</p>
+                  )}
+                </div>
               </div>
             </div>
           )}
